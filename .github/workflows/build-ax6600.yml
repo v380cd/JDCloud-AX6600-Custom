@@ -1,0 +1,189 @@
+name: Build AX6600 Custom Firmware
+
+# 京东云雅典娜 AX6600 定制固件编译
+# 基线：ones20250 PLUS（Config + Scripts/Packages.sh from ones20250/Openwrt-AX6600）
+# 源码：ones20250/immortalwrt_ipq @ owrt
+# 定制：Argon 深色主题 + 网络默认值 + 代理互斥 + DNS/VPN 方案（本仓库 custom/）
+# 仓库拥有者：v380cd
+#
+# BUILD_TYPE:
+#   WRT-TEST = 仅配置校验，不编译（先测试）
+#   QCA-ALL  = 完整编译并上传 Artifacts（正式版）
+
+on:
+  # push 到 main 自动触发 WRT-TEST（配置校验，不编译）
+  # 手动 Run workflow 可选 WRT-TEST / QCA-ALL
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      BUILD_TYPE:
+        description: '构建类型：先 WRT-TEST 校验，通过后再 QCA-ALL'
+        required: true
+        default: 'WRT-TEST'
+        type: choice
+        options:
+          - WRT-TEST
+          - QCA-ALL
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: ax6600-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SRC_REPO: https://github.com/ones20250/immortalwrt_ipq.git
+  SRC_BRANCH: owrt
+  PROJ_REPO: https://github.com/ones20250/Openwrt-AX6600.git
+  # push 触发时 github.event.inputs 为空，默认 WRT-TEST；手动触发用所选值
+  BUILD_TYPE: ${{ github.event.inputs.BUILD_TYPE || 'WRT-TEST' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout custom files
+        uses: actions/checkout@v4
+        with:
+          path: custom
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3 sed unzip wget \
+            rsync file bc libelf-dev zstd aria2
+
+      - name: Clone source & project configs
+        run: |
+          git clone --depth 1 -b "$SRC_BRANCH" "$SRC_REPO" openwrt
+          git clone --depth 1 "$PROJ_REPO" project
+          echo "SRC=$GITHUB_WORKSPACE/openwrt PROJ=$GITHUB_WORKSPACE/project"
+          # 项目自带配置与插件脚本就位
+          ls project/Config/*.txt
+          ls project/Scripts/Packages.sh
+
+      - name: Update feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Integrate external plugins (Packages.sh)
+        working-directory: openwrt
+        run: |
+          # 复用上游 PLUS 插件克隆脚本（openclash/passwall2/partexp/viking）
+          chmod +x "$GITHUB_WORKSPACE/project/Scripts/Packages.sh"
+          (cd "$GITHUB_WORKSPACE/project" && ./Scripts/Packages.sh) || \
+            echo "::warning::Packages.sh 部分外部插件克隆失败，详见日志"
+          # RouteLink：优先用本仓库固化的包，避免运行时依赖
+          if [ -d "$GITHUB_WORKSPACE/custom/files/routelinkd" ]; then
+            cp -a "$GITHUB_WORKSPACE/custom/files/routelinkd" package/routelinkd
+          fi
+
+      - name: Merge config (baseline PLUS + custom)
+        working-directory: openwrt
+        run: |
+          P="$GITHUB_WORKSPACE/project"
+          C="$GITHUB_WORKSPACE/custom"
+          : > .config
+          # 三段基线配置：设备平台 + 通用 + PLUS
+          cat "$P/Config/IPQ60XX-WIFI-YES.txt" \
+              "$P/Config/GENERAL_AX6600.txt" \
+              "$P/Config/GENERAL_AX6600_PLUS.txt" >> .config
+          # 自定义增量（Argon/主题/网络/代理/DNS/VPN 包符号）
+          cat "$C/config/99-custom-argon-net.txt" >> .config
+          # 覆盖 files 层（首次启动脚本与工具）
+          mkdir -p files
+          cp -a "$C/files/." files/
+          echo "配置合并完成，行数：$(wc -l < .config)"
+
+      - name: defconfig & dependency check
+        working-directory: openwrt
+        run: |
+          export FORCE_UNSAFE_CONFIGURE=1
+          make defconfig
+          echo "=== 关键包复核（缺失即失败）==="
+          for s in \
+            CONFIG_TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-02 \
+            CONFIG_PACKAGE_luci-theme-argon \
+            CONFIG_PACKAGE_luci-theme-bootstrap \
+            CONFIG_PACKAGE_nlbwmon CONFIG_PACKAGE_luci-app-nlbwmon \
+            CONFIG_PACKAGE_routelinkd \
+            CONFIG_PACKAGE_luci-app-openclash CONFIG_PACKAGE_luci-app-passwall2 \
+            CONFIG_PACKAGE_adguardhome CONFIG_PACKAGE_luci-app-adguardhome \
+            CONFIG_PACKAGE_tailscale CONFIG_PACKAGE_cloudflared \
+            CONFIG_PACKAGE_wireguard-tools CONFIG_PACKAGE_kmod-nft-offload; do
+            grep -q "^$s=y" .config && echo "OK   $s" || { echo "MISS $s"; exit 1; }
+          done
+          echo "=== 敏感信息扫描（禁止匹配到内容）==="
+          if grep -rniE '(password|passwd|token|secret|private[_-]?key|pppoe)[[:space:]]*[:=][[:space:]]*[A-Za-z0-9#@]{6,}' \
+              "$GITHUB_WORKSPACE/custom/files" "$GITHUB_WORKSPACE/custom/config" .config; then
+            echo "::error::检测到疑似敏感信息，终止构建"
+            exit 1
+          else
+            echo "PASS: 未发现硬编码敏感信息"
+          fi
+
+      - name: WRT-TEST - config only
+        if: ${{ env.BUILD_TYPE == 'WRT-TEST' }}
+        working-directory: openwrt
+        run: |
+          cp .config "$GITHUB_WORKSPACE/config.buildinfo.txt"
+          echo "WRT-TEST：配置校验通过，未编译固件"
+
+      - name: Download sources (QCA-ALL)
+        if: ${{ env.BUILD_TYPE == 'QCA-ALL' }}
+        working-directory: openwrt
+        run: make -j$(nproc) download
+
+      - name: Build firmware (QCA-ALL)
+        if: ${{ env.BUILD_TYPE == 'QCA-ALL' }}
+        working-directory: openwrt
+        run: |
+          export FORCE_UNSAFE_CONFIGURE=1
+          make -j$(nproc) V=s 2>&1 | tee build.log
+
+      - name: Collect artifacts (QCA-ALL)
+        if: ${{ env.BUILD_TYPE == 'QCA-ALL' && success() }}
+        working-directory: openwrt
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          cp bin/targets/qualcommax/ipq60xx/*sysupgrade*.bin "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
+          cp bin/targets/qualcommax/ipq60xx/*factory*.bin "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
+          cp bin/targets/qualcommax/ipq60xx/sha256sums "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
+          cp bin/targets/qualcommax/ipq60xx/*.manifest "$GITHUB_WORKSPACE/artifacts/" 2>/dev/null || true
+          cp .config "$GITHUB_WORKSPACE/artifacts/config.buildinfo.txt"
+          ls -lh "$GITHUB_WORKSPACE/artifacts"
+
+      - name: Upload config artifact
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ax6600-config-${{ env.BUILD_TYPE }}
+          path: |
+            config.buildinfo.txt
+            openwrt/build.log
+            openwrt/.config
+          if-no-files-found: ignore
+
+      - name: Upload firmware artifacts
+        if: ${{ env.BUILD_TYPE == 'QCA-ALL' && success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ax6600-firmware-QCA-ALL
+          path: artifacts/*
+          if-no-files-found: error
+
+      - name: Failure log tail
+        if: ${{ failure() }}
+        run: |
+          echo "=== 失败前 200 行 ==="
+          tail -n 200 openwrt/build.log 2>/dev/null || true
+          echo "=== ERROR 汇总 ==="
+          grep -iE 'error|failed to build' openwrt/build.log 2>/dev/null | tail -n 50 || true

@@ -1,0 +1,2 @@
+b9050cde5e9dee99895a89139e1d2f62faa481e47c7e8cf0dec356130442ad74  firmware-AX6600-argon-factory-26.12.02.bin
+e927e14bc1da853d6d31e3ef7d7c830b9f51e5118326746517f72080ab3a4677  firmware-AX6600-argon-sysupgrade-26.12.02.bin

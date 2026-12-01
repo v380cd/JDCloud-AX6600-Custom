@@ -1,0 +1,49 @@
+#!/bin/sh
+# OpenClash / PassWall2 互斥切换器
+# 用法：
+#   proxy-switch openclash    # 停 PassWall2，启 OpenClash
+#   proxy-switch passwall2    # 停 OpenClash，启 PassWall2
+#   proxy-switch none         # 两个都停
+#   proxy-switch status       # 查看当前状态
+
+ACTION="${1:-status}"
+
+stop_all() {
+	/etc/init.d/passwall2 stop >/dev/null 2>&1
+	/etc/init.d/openclash stop >/dev/null 2>&1
+	uci -q set passwall2.@global[0].enabled='0'
+	uci -q set openclash.config.enable='0'
+	uci -q commit passwall2
+	uci -q commit openclash
+}
+
+case "$ACTION" in
+	openclash)
+		stop_all
+		uci -q set openclash.config.enable='1'
+		uci -q commit openclash
+		/etc/init.d/openclash start
+		echo "已切换到 OpenClash（PassWall2 已停止并禁用开机自启）"
+		;;
+	passwall2)
+		stop_all
+		uci -q set passwall2.@global[0].enabled='1'
+		uci -q commit passwall2
+		/etc/init.d/passwall2 start
+		echo "已切换到 PassWall2（OpenClash 已停止并禁用开机自启）"
+		;;
+	none)
+		stop_all
+		echo "已停止 OpenClash 与 PassWall2"
+		;;
+	status)
+		oc=$(/etc/init.d/openclash status 2>/dev/null | grep -o 'running' || echo stopped)
+		pw=$(/etc/init.d/passwall2 status 2>/dev/null | grep -o 'running' || echo stopped)
+		echo "OpenClash: $oc"
+		echo "PassWall2: $pw"
+		;;
+	*)
+		echo "用法: $0 {openclash|passwall2|none|status}" >&2
+		exit 1
+		;;
+esac

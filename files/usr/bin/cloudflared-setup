@@ -1,0 +1,38 @@
+#!/bin/sh
+# Cloudflare Tunnel 配置说明（Token 由用户在本地 LuCI 填写，绝不写入固件/仓库）
+#
+# 步骤：
+#   1. 在 Cloudflare Zero Trust 后台创建 Tunnel，复制 Token
+#   2. 路由器 LuCI -> 服务 -> Cloudflare Tunnel -> 填入 Token -> 启用 -> 保存应用
+#   3. 执行本脚本 enable 开启开机自启
+#
+# 本脚本不会接收/保存任何 Token，仅负责开机自启管理。
+
+ACTION="${1:-status}"
+
+case "$ACTION" in
+	enable)
+		# 检查是否已配置 token（不在日志打印 token 内容）
+		if [ -z "$(uci -q get cloudflared.config.token)" ]; then
+			echo "尚未配置 Tunnel Token，请先在 LuCI 页面填入" >&2
+			exit 1
+		fi
+		uci -q set cloudflared.config.enabled='1'
+		uci -q commit cloudflared
+		/etc/init.d/cloudflared enable >/dev/null 2>&1
+		/etc/init.d/cloudflared restart >/dev/null 2>&1
+		echo "Cloudflare Tunnel 已启用并设为开机自启"
+		;;
+	disable)
+		/etc/init.d/cloudflared stop >/dev/null 2>&1
+		/etc/init.d/cloudflared disable >/dev/null 2>&1
+		echo "Cloudflare Tunnel 已停止并取消开机自启"
+		;;
+	status)
+		/etc/init.d/cloudflared status 2>/dev/null || echo "cloudflared 未运行"
+		;;
+	*)
+		echo "用法: $0 {enable|disable|status}" >&2
+		exit 1
+		;;
+esac

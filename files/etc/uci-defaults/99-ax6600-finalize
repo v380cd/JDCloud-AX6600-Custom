@@ -1,0 +1,30 @@
+#!/bin/sh
+# AX6600 定制固件 - 首次启动收尾（最后执行）
+# 安全原则：不把 PPPoE/root/Wi-Fi/VPN 密钥写入固件源码
+
+# ---- 主机名 / 时区 ----
+uci -q set system.@system[0].hostname='AX6600'
+uci -q set system.@system[0].timezone='CST-8'
+uci -q set system.@system[0].zonename='Asia/Shanghai'
+uci -q set system.ntp.enabled='1'
+
+# ---- Wi-Fi：SSID 预设，密码首次启动随机生成并仅写入本机（不进固件/仓库）----
+# 说明：任务书禁止把 Wi-Fi 密码写入公开配置，因此不在源码里写死密码。
+# 设备首次启动时生成 12 位随机密码写入 /etc/config/wireless，用户可在界面查看/修改。
+if [ -f /etc/config/wireless ]; then
+	RAND_PW=$(awk 'BEGIN{srand();print int(rand()*900000000000)+100000000000}' /dev/null 2>/dev/null)
+	[ -z "$RAND_PW" ] && RAND_PW="AX6600$(date +%s | tail -c 6)"
+	for s in $(uci -q show wireless | sed -n 's/^\(wireless\.@wifi-iface\[[0-9]*\]\)\.ssid=.*/\1/p'); do
+		uci -q set "$s.key"="$RAND_PW"
+	done
+	uci -q commit wireless
+fi
+
+# ---- 控制开机启动项：仅保留必要服务 ----
+for svc in openclash passwall2 tailscale cloudflared adguardhome; do
+	/etc/init.d/$svc disable >/dev/null 2>&1
+done
+
+uci -q commit system
+
+exit 0

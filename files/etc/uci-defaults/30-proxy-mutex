@@ -1,0 +1,17 @@
+#!/bin/sh
+# OpenClash / PassWall2 互斥机制
+# 设计：两个服务都是 START=99。用统一的开关配置决定开机只启用其中一个；
+# 用户在 LuCI 手动切换时，通过 /usr/bin/proxy-switch 脚本自动停用另一个。
+
+# 互斥开关（默认全部关闭，用户首次启动后自行选择启用哪个）
+uci -q get ax6600.proxy.primary >/dev/null 2>&1 || uci -q set ax6600.proxy.primary='none'
+
+# 默认禁用两个代理的开机自启（避免冲突；用户通过 proxy-switch 启用）
+uci -q set openclash.config.enable='0'
+uci -q set passwall2.@global[0].enabled='0'
+
+uci -q commit ax6600
+uci -q commit openclash
+uci -q commit passwall2
+
+exit 0

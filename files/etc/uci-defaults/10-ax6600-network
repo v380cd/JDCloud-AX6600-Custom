@@ -1,0 +1,23 @@
+#!/bin/sh
+# AX6600 家庭主路由 - 网络基础默认值（仅首次启动执行）
+# 敏感信息（PPPoE 账号密码 / root 密码 / VPN 密钥）绝不写入此处
+
+# ---- LAN: 192.168.2.1/24 ----
+uci -q set network.lan.ipaddr='192.168.2.1'
+uci -q set network.lan.netmask='255.255.255.0'
+
+# ---- DHCP: 192.168.2.70 - 192.168.2.250 ----
+uci -q set dhcp.lan.start='70'
+uci -q set dhcp.lan.limit='181'
+uci -q set dhcp.lan.leasetime='12h'
+
+# ---- WAN: PPPoE 占位（用户名/密码留空，首次启动后在界面填写）----
+# 不预先设置 proto/username/password，避免把账号写进固件；
+# 光猫桥接模式下，光猫管理地址 192.168.1.1 位于 WAN 侧，不影响 LAN 192.168.2.0/24。
+# 若需要从 LAN 侧访问光猫管理页，请在「网络-接口-WAN-高级设置」手动添加
+# 192.168.1.2/24 到 WAN 口，或使用防火墙转发，不在固件中预设。
+
+uci -q commit network
+uci -q commit dhcp
+
+exit 0

@@ -1,0 +1,45 @@
+# ============================================================
+# AX6600 定制固件 - 自定义增量配置（在 PLUS 基线配置之后追加）
+# 基线：IPQ60XX-WIFI-YES + GENERAL_AX6600 + GENERAL_AX6600_PLUS
+# 用法：cat 基线1 基线2 基线3 本文件 > .config && make defconfig
+# ============================================================
+
+# ---- LuCI 主题：Argon 默认 + Bootstrap 备用 ----
+CONFIG_PACKAGE_luci-theme-argon=y
+CONFIG_PACKAGE_luci-theme-bootstrap=y
+
+# ---- 用户点名插件（基线已含，此处显式锁定，防止 defconfig 变更丢失）----
+CONFIG_PACKAGE_nlbwmon=y
+CONFIG_PACKAGE_luci-app-nlbwmon=y
+CONFIG_PACKAGE_routelinkd=y
+# routelinkd 依赖
+CONFIG_PACKAGE_kmod-nf-conntrack-netlink=y
+CONFIG_PACKAGE_tc-tiny=y
+CONFIG_PACKAGE_kmod-sched-core=y
+CONFIG_PACKAGE_kmod-sched-flower=y
+CONFIG_PACKAGE_kmod-ifb=y
+CONFIG_PACKAGE_ca-bundle=y
+
+# ---- 代理 / DNS（首版集成，互斥由首次启动脚本实现）----
+CONFIG_PACKAGE_luci-app-openclash=y
+CONFIG_PACKAGE_luci-app-passwall2=y
+CONFIG_PACKAGE_adguardhome=y
+CONFIG_PACKAGE_luci-app-adguardhome=y
+
+# ---- 内网穿透 / 远程 ----
+CONFIG_PACKAGE_tailscale=y
+CONFIG_PACKAGE_luci-app-tailscale-community=y
+CONFIG_PACKAGE_cloudflared=y
+CONFIG_PACKAGE_luci-app-cloudflared=y
+CONFIG_PACKAGE_wireguard-tools=y
+CONFIG_PACKAGE_luci-proto-wireguard=y
+
+# ---- 硬件卸载 / 网络能力（性能优先，显式保留）----
+CONFIG_PACKAGE_kmod-nft-offload=y
+CONFIG_PACKAGE_fullconenat-sonic=y
+CONFIG_PACKAGE_qca-ppe-qos=y
+
+# ---- 明确不编译的重复/重型功能 ----
+# 不启用 naive 出站（libcronet=Chromium 数 GB，5 核/8G 构建易失败）
+# CONFIG_SING_BOX_BUILD_NAIVE_OUTBOUND is not set
+# CONFIG_PACKAGE_libcronet is not set

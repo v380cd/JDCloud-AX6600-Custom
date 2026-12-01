@@ -1,0 +1,32 @@
+#!/bin/sh
+# Tailscale 配置向导（本地手动执行，认证密钥不写入固件/仓库）
+# 本固件 Tailscale 包的 init 脚本只传 --port/--state，
+# advertise-routes 与 accept-dns 必须通过 `tailscale up` 写入运行状态。
+#
+# 用法：
+#   tailscale-setup up       # 登录并设置子网路由+accept-dns=false（首次必做）
+#   tailscale-setup enable   # 开启开机自启
+#   tailscale-setup status
+
+ACTION="${1:-status}"
+
+case "$ACTION" in
+	enable)
+		/etc/init.d/tailscale enable >/dev/null 2>&1
+		/etc/init.d/tailscale restart >/dev/null 2>&1
+		echo "Tailscale 已设为开机自启"
+		;;
+	up)
+		# 认证：会打印 auth URL，需在本机浏览器打开完成登录（无需在路由器保存密钥）
+		/usr/bin/tailscale up --advertise-routes=192.168.2.0/24 --accept-dns=false
+		echo "如提示去浏览器认证，请复制上面的 URL 完成登录"
+		echo "完成后到 Tailscale 管理后台批准子网路由 192.168.2.0/24"
+		;;
+	status)
+		/usr/bin/tailscale status 2>/dev/null || echo "Tailscale 未运行"
+		;;
+	*)
+		echo "用法: $0 {up|enable|status}" >&2
+		exit 1
+		;;
+esac

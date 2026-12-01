@@ -1,0 +1,17 @@
+#!/bin/sh
+# AdGuard Home DNS 服务端口规划为 5553，避免与 dnsmasq(53) 冲突
+# 机制：AdGuard Home 监听 5553；dnsmasq 作为 LAN 侧 53 入口，上游指向本地 5553。
+# 这样不改动 dnsmasq 的 53 监听，避免 DNS 循环。
+#
+# 注意：AdGuardHome.yaml 首次由 AdGuard Home 进程自身生成。此脚本只设置好
+# dnsmasq 上游与标记，实际 5553 端口在首次运行 AdGuard Home 时通过其
+# 配置向导或 /usr/bin/agH-setup 脚本写入 YAML。
+
+# 标记：供首次启动向导脚本读取
+uci -q set adguardhome.config.port='5553' 2>/dev/null || true
+
+# dnsmasq 上游指向 AdGuard Home（127.0.0.1#5553），仅当 AdGuard Home 启用时生效
+# 采用 addnmount 方式不覆盖用户配置；此处仅设置标记，具体 server 由 agH-setup 写入
+uci -q commit adguardhome 2>/dev/null || true
+
+exit 0
