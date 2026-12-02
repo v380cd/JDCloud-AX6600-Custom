@@ -1,0 +1,41 @@
+#!/bin/sh
+# AX6600 定制固件 - Wi-Fi SSID/密码预设（首次启动执行）
+# 用户指定：2.4G=ShyTech-2.4G / 5.2G=ShyTech-5.2G / 5.8G=ShyTech-5.8G
+# 密码统一 123456789
+
+BASE_SSID="ShyTech"
+WIFI_KEY="123456789"
+
+# 遍历每个 wifi-device（radio0/radio1/...），按 band 与信道判断频段
+for dev in $(uci -q show wireless | sed -n 's/^wireless\.\([^.=]*\)\.band=.*/\1/p'); do
+	band=$(uci -q get "wireless.$dev.band")
+	chan=$(uci -q get "wireless.$dev.channel")
+	[ -z "$chan" ] && chan=$(uci -q get "wireless.$dev.channels" 2>/dev/null | awk '{print $1}')
+
+	case "$band" in
+		2g)
+			ssid="${BASE_SSID}-2.4G"
+			;;
+		5g|6g)
+			if [ -n "$chan" ] && [ "$chan" -ge 100 ] 2>/dev/null; then
+				ssid="${BASE_SSID}-5.8G"
+			else
+				ssid="${BASE_SSID}-5.2G"
+			fi
+			;;
+		*)
+			ssid="${BASE_SSID}-${band}"
+			;;
+	esac
+
+	# 找到 device 指向该 radio 的 wifi-iface，写入 SSID/密码
+	for iface in $(uci -q show wireless | sed -n "s/^\(wireless\.@wifi-iface\[[0-9]*\]\)\.device=$dev$/\1/p"); do
+		uci -q set "$iface.ssid"="$ssid"
+		uci -q set "$iface.key"="$WIFI_KEY"
+		uci -q set "$iface.encryption"="psk2+ccmp"
+		uci -q set "$iface.disabled"="0"
+	done
+done
+
+uci -q commit wireless
+exit 0
