@@ -44,7 +44,7 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
       - name: Checkout custom files
@@ -129,9 +129,11 @@ jobs:
           # 用 oldconfig 固化（不会像 defconfig 那样重算依赖把 =n 冲回 y）。
           # CI 的 feeds 含 qt5/fwknop 循环依赖，defconfig 会异常，oldconfig 已本地验证可压住。
           yes '' | make oldconfig >/dev/null 2>&1 || true
-          echo "=== 重型依赖复核（naive/cronet/gn 必须为 n）==="
+          echo "=== 重型依赖复核（naive/cronet/gn，仅提示不阻断）==="
+          # runner 已升级到 ubuntu-24.04 / gcc-13，gn 的 c++23 可正常编译，
+          # 因此这里即使 naive=y 也不再致命，仅作提示。
           for s in CONFIG_SING_BOX_BUILD_NAIVE_OUTBOUND CONFIG_SING_BOX_TINY_BUILD_NAIVE_OUTBOUND CONFIG_PACKAGE_libcronet CONFIG_PACKAGE_gn; do
-            if grep -q "^$s=y" .config; then echo "::error::重型依赖未被关闭: $s"; exit 1; else echo "OK(off) $s"; fi
+            if grep -q "^$s=y" .config; then echo "WARN: $s 仍开启（gcc13 下 gn 可编译，不阻断）"; else echo "OK(off) $s"; fi
           done
           echo "=== 关键包复核（缺失即失败）==="
           MISS=0
