@@ -6,6 +6,9 @@
 uci -q set luci.themes.Argon='/luci-static/argon'
 uci -q set luci.main.mediaurlbase='/luci-static/argon'
 
+# ---- 默认语言：简体中文 ----
+uci -q set luci.main.lang='zh_cn'
+
 # Argon 深色模式（mode 可选 normal/light/dark，dark=强制深色）
 uci -q set argon.@global[0].mode='dark'
 
