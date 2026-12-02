@@ -115,15 +115,17 @@ jobs:
         run: |
           export FORCE_UNSAFE_CONFIGURE=1
           make defconfig
-          # 关键：naive/libcronet/gn 是 def_bool，依赖架构为真时默认=y，
-          # 配置文件里的注释会被 defconfig 重新算成 y，必须在 defconfig 之后
-          # 用 scripts/config 显式关闭并再次 defconfig 固化，避免拉入 Chromium/gn(c++23)。
-          for s in SING_BOX_BUILD_NAIVE_OUTBOUND SING_BOX_TINY_BUILD_NAIVE_OUTBOUND; do
-            sed -i "s/^CONFIG_${s}=y$/# CONFIG_${s} is not set/" .config
+          # 关键：naive/libcronet/gn 是 def_bool，依赖架构为真时默认=y。
+          # 实测：写成 "# ... is not set" 注释会被 defconfig 重新算成 y，压不住；
+          # 必须删除原行后在末尾追加显式 "=n"，再 defconfig 才能固化（本地已验证）。
+          for s in SING_BOX_BUILD_NAIVE_OUTBOUND SING_BOX_TINY_BUILD_NAIVE_OUTBOUND PACKAGE_libcronet PACKAGE_gn PACKAGE_libcronet-tools; do
+            sed -i "/^CONFIG_${s}=/d; /^# CONFIG_${s} is not set$/d" .config
           done
-          for s in PACKAGE_libcronet PACKAGE_gn PACKAGE_libcronet-tools; do
-            sed -i "s/^CONFIG_${s}=y$/# CONFIG_${s} is not set/" .config
-          done
+          printf '%s\n' \
+            'CONFIG_SING_BOX_BUILD_NAIVE_OUTBOUND=n' \
+            'CONFIG_SING_BOX_TINY_BUILD_NAIVE_OUTBOUND=n' \
+            'CONFIG_PACKAGE_libcronet=n' \
+            'CONFIG_PACKAGE_gn=n' >> .config
           make defconfig
           echo "=== 重型依赖复核（naive/cronet/gn 必须为 n）==="
           for s in CONFIG_SING_BOX_BUILD_NAIVE_OUTBOUND CONFIG_SING_BOX_TINY_BUILD_NAIVE_OUTBOUND CONFIG_PACKAGE_libcronet CONFIG_PACKAGE_gn; do
